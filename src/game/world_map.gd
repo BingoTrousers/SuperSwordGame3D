@@ -49,17 +49,20 @@ func _build_ground() -> void:
 	var b := WorldMapData.BOUNDS
 	var pm := PlaneMesh.new(); pm.size = b.size + Vector2(30, 30)
 	var gm := Look.shader_mat("res://src/game/shaders/ground.gdshader")
-	gm.set_shader_parameter("base", Color(0.33, 0.5, 0.26))
-	gm.set_shader_parameter("alt", Color(0.38, 0.55, 0.28))
+	gm.set_shader_parameter("base", Color(0.27, 0.4, 0.2))
+	gm.set_shader_parameter("alt", Color(0.32, 0.45, 0.22))
 	add_child(Look.mesh(pm, gm, Vector3(b.get_center().x, 0, b.get_center().y), false))
 
 func _solid_circle(c: Vector2, r: float) -> void:
 	solids.append({"kind": "circle", "c": c, "r": r})
 
 func _clear_of_features(p: Vector2, gap: float) -> bool:
+	# keep nodes and the start spot clear, including the camera side (+z) so tall props never hide the hero
+	var spots: Array = [WorldMapData.HERO_START]
 	for n in WorldMapData.NODES:
-		if p.distance_to(n.pos) < gap + 2.5: return false
-	if p.distance_to(WorldMapData.HERO_START) < gap + 2.0: return false
+		spots.append(n.pos)
+	for s in spots:
+		if p.distance_to(s) < gap + 2.5 or p.distance_to(s + Vector2(0, 3.0)) < gap + 2.5: return false
 	if p.distance_to(WorldMapData.POND.c) < WorldMapData.POND.r + gap: return false
 	if p.distance_to(WorldMapData.CAVE_ROCK.c) < WorldMapData.CAVE_ROCK.r + gap: return false
 	for t in WorldMapData.TENTS:
@@ -115,8 +118,10 @@ func _build_props() -> void:
 			continue
 		var h := rng.range_f(2.2, 3.4)
 		add_child(Look.mesh(Look.cyl(0.22, 0.3, h * 0.45, 8), trunk, Vector3(p.x, h * 0.225, p.y)))
-		var crown := Look.mesh(Look.cyl(0.0, rng.range_f(1.1, 1.5), h * 0.8, 7), leaf_a if placed % 2 == 0 else leaf_b, Vector3(p.x, h * 0.45 + h * 0.4, p.y))
-		add_child(crown)
+		var leaf := leaf_a if placed % 2 == 0 else leaf_b
+		var w := rng.range_f(1.1, 1.5)
+		add_child(Look.mesh(Look.cyl(0.0, w, h * 0.6, 7), leaf, Vector3(p.x, h * 0.35 + h * 0.3, p.y)))
+		add_child(Look.mesh(Look.cyl(0.0, w * 0.72, h * 0.5, 7), leaf, Vector3(p.x, h * 0.75 + h * 0.25, p.y)))
 		_solid_circle(p, 0.35)
 		placed += 1
 	# boulders (solid), bushes and small stones (walk-through)
@@ -146,11 +151,11 @@ func _build_nodes() -> void:
 		var col: Color = n.color
 		if Main.instance and Main.instance.cleared.has(n.id):
 			col = Color(1.0, 0.85, 0.4)
-		root.add_child(Look.mesh(Look.cyl(1.25, 1.4, 0.2, 24), Look.toon(Color(0.5, 0.48, 0.45)), Vector3(0, 0.1, 0)))
-		var ring_mat := Look.glow(col, 2.0)
+		root.add_child(_pedestal())
+		var ring_mat := Look.glow(col, 1.4)
 		var torus := TorusMesh.new(); torus.inner_radius = 0.95; torus.outer_radius = 1.12; torus.rings = 32
-		root.add_child(Look.mesh(torus, ring_mat, Vector3(0, 0.22, 0), false))
-		var beam_mat := Look.glow(col, 1.2, 0.18)
+		root.add_child(Look.mesh(torus, ring_mat, Vector3(0, 0.3, 0), false))
+		var beam_mat := Look.glow(col, 0.9, 0.14)
 		beam_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 		root.add_child(Look.mesh(Look.cyl(0.8, 0.95, 3.0, 20), beam_mat, Vector3(0, 1.6, 0), false))
 		var light := OmniLight3D.new(); light.position = Vector3(0, 1.2, 0); light.light_color = col
@@ -165,6 +170,13 @@ func _build_nodes() -> void:
 		label.no_depth_test = true
 		root.add_child(label)
 		nodes.append({"data": n, "ring_mat": ring_mat, "beam_mat": beam_mat, "light": light, "label": label, "col": col})
+
+## Blender-built pedestal (blender/make_node_pedestal.py); falls back to a primitive if missing.
+func _pedestal() -> Node3D:
+	const PATH := "res://assets/models/node_pedestal.glb"
+	if ResourceLoader.exists(PATH):
+		return load(PATH).instantiate()
+	return Look.mesh(Look.cyl(1.25, 1.4, 0.2, 24), Look.toon(Color(0.5, 0.48, 0.45)), Vector3(0, 0.1, 0))
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("interact"):

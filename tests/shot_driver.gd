@@ -9,6 +9,8 @@ var scene := "map"
 var move := Vector2.ZERO
 var attack := false
 var aim := Vector2.INF
+var hero_at := Vector2.INF
+var on_telegraph := ""  # fan|ring|wall: shoot 0.35 s into that telegraph (after --wait)
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -19,12 +21,19 @@ func _ready() -> void:
 			"--wait": wait = float(kv[1])
 			"--scene": scene = kv[1]
 			"--attack": attack = true
+			"--on-telegraph": on_telegraph = kv[1]
 			"--move":
 				var p := kv[1].split(","); move = Vector2(float(p[0]), float(p[1]))
+			"--hero":
+				var p := kv[1].split(","); hero_at = Vector2(float(p[0]), float(p[1]))
 			"--aim":
 				var p := kv[1].split(","); aim = Vector2(float(p[0]), float(p[1]))
 	if scene == "arena":
 		Main.instance.go_arena("billys_camp")
+	if hero_at != Vector2.INF:
+		await get_tree().process_frame
+		Main.instance.current.hero.pos = hero_at
+		Main.instance.current.cam.snap_to_target.call_deferred()
 	if scene == "debug":
 		await get_tree().create_timer(0.8).timeout
 		Main.instance.debug_menu.toggle()
@@ -36,6 +45,14 @@ func _drive() -> void:
 		_apply_input()
 		await get_tree().process_frame
 		t += get_process_delta_time()
+	if on_telegraph != "":
+		var found := false
+		while not found:
+			_apply_input()
+			await get_tree().process_frame
+			for tv in Main.instance.current.telegraphs:
+				if tv.plan.type == on_telegraph and tv.t > 0.35:
+					found = true
 	get_viewport().get_texture().get_image().save_png(out)
 	print("SHOT ", out)
 	get_tree().quit()

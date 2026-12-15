@@ -3,7 +3,7 @@ extends Camera3D
 ## 3/4 top-down camera: narrow-FOV perspective, fixed pitch, smooth follow, clamped to bounds.
 ## Shake is a small positional offset only; it never touches the simulation.
 
-const PITCH_DEG := 58.0
+const PITCH_DEG := 55.0
 var distance := 30.0
 const SMOOTH := 5.0          # higher = tighter follow
 const MAX_SHAKE := 0.18

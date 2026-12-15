@@ -16,7 +16,7 @@ static func make_environment(sky_top: Color, ground_ambient: Color) -> WorldEnvi
 	env.background_color = sky_top
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = ground_ambient
-	env.ambient_light_energy = 0.55
+	env.ambient_light_energy = 0.45
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 6.0
 	env.glow_enabled = true
@@ -35,7 +35,7 @@ static func make_sun() -> DirectionalLight3D:
 	var l := DirectionalLight3D.new()
 	l.rotation_degrees = Vector3(-55, -35, 0)
 	l.light_color = Color(1.0, 0.95, 0.85)
-	l.light_energy = 1.1
+	l.light_energy = 1.3
 	l.shadow_enabled = true
 	l.shadow_blur = 1.5
 	l.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
