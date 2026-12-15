@@ -1,0 +1,107 @@
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.8"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      # The repo uses SHA-256 object format, so check out with plain git.
+      - name: Checkout
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}"
+          git fetch -q --depth 1 origin "${{ github.sha }}"
+          git checkout -q --detach FETCH_HEAD
+          git log -1 --oneline
+
+      - name: Cache Godot
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot-cache
+          key: godot-${{ env.GODOT_VERSION }}-v1
+
+      - name: Download Godot and export templates
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot-cache/templates /tmp/gd && cd /tmp/gd
+          base="https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable"
+          curl -sSLf -o editor.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q editor.zip && mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" ~/godot-cache/godot
+          curl -sSLf -o t.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q -j t.tpz templates/windows_release_x86_64.exe templates/linux_release.x86_64 templates/version.txt -d ~/godot-cache/templates
+          rm -rf /tmp/gd
+
+      - name: Install Godot
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb libgl1-mesa-dri > /dev/null
+          sudo ln -sf ~/godot-cache/godot /usr/local/bin/godot
+          dest=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$dest" && cp ~/godot-cache/templates/* "$dest/"
+          godot --version
+
+      - name: Import
+        run: godot --headless --path . --import || true
+
+      - name: Unit tests
+        run: godot --headless --path . -s tests/run_tests.gd
+
+      - name: Smoke test
+        run: timeout 120 xvfb-run -a -s "-screen 0 1280x720x24" godot --rendering-driver opengl3 --path . -- --no-overlay --driver=res://tests/smoke_driver.gd
+
+      - name: Export
+        run: |
+          mkdir -p build/windows build/linux
+          godot --headless --path . --export-release "Windows" build/windows/SuperSwordGame3D.exe
+          godot --headless --path . --export-release "Linux" build/linux/SuperSwordGame3D.x86_64
+          test -s build/windows/SuperSwordGame3D.exe && test -s build/linux/SuperSwordGame3D.x86_64
+
+      - name: Launch exported Linux build
+        run: |
+          cd /tmp && timeout 60 xvfb-run -a -s "-screen 0 1280x720x24" "$GITHUB_WORKSPACE/build/linux/SuperSwordGame3D.x86_64" --rendering-driver opengl3 -- --no-overlay --driver=res://tests/shot_driver.gd --wait=2 --out=/tmp/launch.png
+          test -s /tmp/launch.png
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperSwordGame3D-windows
+          path: build/windows/
+          retention-days: 30
+
+      - name: Upload Linux build
+        uses: actions/upload-artifact@v4
+        with:
+          name: SuperSwordGame3D-linux
+          path: build/linux/
+          retention-days: 30
+
+      - name: Upload launch screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: launch-screenshot
+          path: /tmp/launch.png
+
+      - name: Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd build/windows && zip -q ../../SuperSwordGame3D-windows.zip SuperSwordGame3D.exe)
+          (cd build/linux && zip -q ../../SuperSwordGame3D-linux.zip SuperSwordGame3D.x86_64)
+          gh release create "${GITHUB_REF_NAME}" SuperSwordGame3D-windows.zip SuperSwordGame3D-linux.zip \
+            --repo "${{ github.repository }}" --title "${GITHUB_REF_NAME}" --notes "Desktop builds for ${GITHUB_REF_NAME}."
